@@ -455,12 +455,20 @@ final class CameraController: NSObject, ObservableObject {
             return
         }
         let thumb = Developer.uiImage(img, maxSide: 300)
-        PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: capture.dng) { error in
-            self.done(error: error, thumb: thumb, capture: usable)
+        PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: capture.dng) { result in
+            switch result {
+            case .paired, .single:
+                self.done(error: nil, thumb: thumb, capture: usable)
+            case .separate(let reason):
+                self.done(error: nil, thumb: thumb, capture: usable,
+                          note: "Salvata (RAW a parte – \(reason))")
+            case .failed(let reason):
+                self.done(error: reason, thumb: thumb, capture: usable)
+            }
         }
     }
 
-    private func done(error: String?, thumb: UIImage?, capture: CapturedPhoto?) {
+    private func done(error: String?, thumb: UIImage?, capture: CapturedPhoto?, note: String? = nil) {
         DispatchQueue.main.async {
             self.isSaving = false
             if let error {
@@ -468,7 +476,11 @@ final class CameraController: NSObject, ObservableObject {
             } else {
                 self.lastThumbnail = thumb
                 self.lastCapture = capture
-                self.showToast("Salvata")
+                if let note {
+                    self.showToast(note, seconds: 6)
+                } else {
+                    self.showToast("Salvata")
+                }
             }
         }
     }

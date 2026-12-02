@@ -110,33 +110,76 @@ enum Developer {
     }
 }
 
+/// Esito del salvataggio nel Rullino.
+enum SaveResult {
+    case paired                 // JPG + RAW nella stessa foto
+    case single                 // solo JPG (nessun RAW)
+    case separate(String)       // coppia rifiutata: JPG e DNG come due foto; il testo spiega perché
+    case failed(String)
+}
+
 /// Salva nel Rullino. Prova in ordine:
-/// 1. JPG + DNG abbinati (RAW+JPEG in un'unica foto);
-/// 2. JPG e DNG come due foto separate;
-/// 3. solo il JPG.
-/// Il completion riceve nil se è andata bene, altrimenti una descrizione dell'errore.
+/// 1. JPG + DNG abbinati, passando i file (metodo dei sample Apple);
+/// 2. JPG + DNG abbinati, passando i dati in memoria;
+/// 3. DNG e JPG come due foto separate (il JPG per ultimo, così è la foto più recente).
 enum PhotoSaver {
-    static func save(photo: Data, uti: String, dng: Data?, completion: @escaping (String?) -> Void) {
+    static func save(photo: Data, uti: String, dng: Data?, completion: @escaping (SaveResult) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
-                completion("permesso Foto non concesso (stato \(status.rawValue))")
+                completion(.failed("permesso Foto non concesso (stato \(status.rawValue))"))
                 return
             }
             guard let dng else {
-                saveSingle(photo, uti: uti, completion: completion)
+                saveSingle(photo, uti: uti) { error in
+                    completion(error == nil ? .single : .failed(error!))
+                }
                 return
             }
-            savePair(photo: photo, uti: uti, dng: dng) { pairError in
-                guard pairError != nil else { completion(nil); return }
-                // coppia rifiutata: salvo JPG e DNG separati
-                saveSingle(photo, uti: uti) { jpgError in
-                    guard jpgError == nil else { completion(jpgError); return }
+            savePairFromFiles(photo: photo, uti: uti, dng: dng) { fileError in
+                guard let fileError else { completion(.paired); return }
+                savePair(photo: photo, uti: uti, dng: dng) { dataError in
+                    guard dataError != nil else { completion(.paired); return }
+                    let reason = fileError
                     saveSingle(dng, uti: "com.adobe.raw-image") { _ in
-                        completion(nil)   // il JPG c'è: va bene anche se il DNG da solo fallisce
+                        saveSingle(photo, uti: uti) { jpgError in
+                            if let jpgError {
+                                completion(.failed(jpgError))
+                            } else {
+                                completion(.separate(reason))
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private static func savePairFromFiles(photo: Data, uti: String, dng: Data, completion: @escaping (String?) -> Void) {
+        let dir = FileManager.default.temporaryDirectory
+        let id = UUID().uuidString
+        let jpgURL = dir.appendingPathComponent("\(id).jpg")
+        let dngURL = dir.appendingPathComponent("\(id).dng")
+        do {
+            try photo.write(to: jpgURL)
+            try dng.write(to: dngURL)
+        } catch {
+            completion("scrittura file temporanei")
+            return
+        }
+        PHPhotoLibrary.shared().performChanges({
+            let request = PHAssetCreationRequest.forAsset()
+            let photoOptions = PHAssetResourceCreationOptions()
+            photoOptions.uniformTypeIdentifier = uti
+            request.addResource(with: .photo, fileURL: jpgURL, options: photoOptions)
+            let rawOptions = PHAssetResourceCreationOptions()
+            rawOptions.uniformTypeIdentifier = "com.adobe.raw-image"
+            rawOptions.shouldMoveFile = true
+            request.addResource(with: .alternatePhoto, fileURL: dngURL, options: rawOptions)
+        }, completionHandler: { ok, error in
+            try? FileManager.default.removeItem(at: jpgURL)
+            try? FileManager.default.removeItem(at: dngURL)
+            completion(ok ? nil : describe(error))
+        })
     }
 
     private static func savePair(photo: Data, uti: String, dng: Data, completion: @escaping (String?) -> Void) {
@@ -167,6 +210,6 @@ enum PhotoSaver {
     private static func describe(_ error: Error?) -> String {
         guard let error else { return "errore sconosciuto di Foto" }
         let ns = error as NSError
-        return "Foto: \(ns.domain) \(ns.code)"
+        return "\(ns.domain) \(ns.code)"
     }
 }

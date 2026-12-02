@@ -184,10 +184,14 @@ struct EditorView: View {
                 }
                 return
             }
-            PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: cap.dng) { error in
+            PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: cap.dng) { result in
                 DispatchQueue.main.async {
                     saving = false
-                    flash(error == nil ? "Salvata nel Rullino" : "Errore – \(error ?? "")")
+                    switch result {
+                    case .paired, .single: flash("Salvata nel Rullino")
+                    case .separate(let reason): flash("Salvata (RAW a parte – \(reason))")
+                    case .failed(let reason): flash("Errore – \(reason)")
+                    }
                 }
             }
         }
