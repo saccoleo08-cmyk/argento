@@ -57,10 +57,44 @@ enum Developer {
         return img
     }
 
-    static func jpegData(_ img: CIImage) -> Data? {
+    /// JPG con i metadati dello scatto originale (data, ISO, tempo, obiettivo, GPS…),
+    /// come fa Halide: così Foto riconosce JPG e RAW come la stessa foto.
+    static func jpegData(_ img: CIImage, metadataFrom source: Data? = nil) -> Data? {
         let cs = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-        let key = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-        return context.jpegRepresentation(of: img, colorSpace: cs, options: [key: 0.93])
+        let rect = CGRect(x: img.extent.minX.rounded(), y: img.extent.minY.rounded(),
+                          width: img.extent.width.rounded(.down), height: img.extent.height.rounded(.down))
+        guard let cg = context.createCGImage(img, from: rect, format: .RGBA8, colorSpace: cs) else { return nil }
+
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out as CFMutableData, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+
+        var props: [CFString: Any] = [:]
+        if let source,
+           let src = CGImageSourceCreateWithData(source as CFData, nil),
+           let original = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            // tengo solo i blocchi di metadati descrittivi
+            for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary,
+                        kCGImagePropertyIPTCDictionary, kCGImagePropertyExifAuxDictionary] {
+                if let v = original[key] { props[key] = v }
+            }
+            if var tiff = original[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                tiff[kCGImagePropertyTIFFOrientation] = 1   // i pixel sono già ruotati
+                props[kCGImagePropertyTIFFDictionary] = tiff
+            }
+            if var exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+                exif[kCGImagePropertyExifPixelXDimension] = cg.width
+                exif[kCGImagePropertyExifPixelYDimension] = cg.height
+                props[kCGImagePropertyExifDictionary] = exif
+            }
+        }
+        props[kCGImagePropertyOrientation] = 1
+        props[kCGImageDestinationLossyCompressionQuality] = 0.93
+
+        CGImageDestinationAddImage(dest, cg, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
     }
 
     static func uiImage(_ img: CIImage, maxSide: CGFloat) -> UIImage? {
@@ -76,27 +110,63 @@ enum Developer {
     }
 }
 
-/// Salva nel Rullino: il JPG come foto principale e il DNG come RAW abbinato (RAW+JPEG).
+/// Salva nel Rullino. Prova in ordine:
+/// 1. JPG + DNG abbinati (RAW+JPEG in un'unica foto);
+/// 2. JPG e DNG come due foto separate;
+/// 3. solo il JPG.
+/// Il completion riceve nil se è andata bene, altrimenti una descrizione dell'errore.
 enum PhotoSaver {
-    static func save(photo: Data, uti: String, dng: Data?, completion: @escaping (Bool) -> Void) {
+    static func save(photo: Data, uti: String, dng: Data?, completion: @escaping (String?) -> Void) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
-                completion(false)
+                completion("permesso Foto non concesso (stato \(status.rawValue))")
                 return
             }
-            PHPhotoLibrary.shared().performChanges({
-                let request = PHAssetCreationRequest.forAsset()
-                let photoOptions = PHAssetResourceCreationOptions()
-                photoOptions.uniformTypeIdentifier = uti
-                request.addResource(with: .photo, data: photo, options: photoOptions)
-                if let dng {
-                    let rawOptions = PHAssetResourceCreationOptions()
-                    rawOptions.uniformTypeIdentifier = "com.adobe.raw-image"
-                    request.addResource(with: .alternatePhoto, data: dng, options: rawOptions)
+            guard let dng else {
+                saveSingle(photo, uti: uti, completion: completion)
+                return
+            }
+            savePair(photo: photo, uti: uti, dng: dng) { pairError in
+                guard pairError != nil else { completion(nil); return }
+                // coppia rifiutata: salvo JPG e DNG separati
+                saveSingle(photo, uti: uti) { jpgError in
+                    guard jpgError == nil else { completion(jpgError); return }
+                    saveSingle(dng, uti: "com.adobe.raw-image") { _ in
+                        completion(nil)   // il JPG c'è: va bene anche se il DNG da solo fallisce
+                    }
                 }
-            }, completionHandler: { ok, _ in
-                completion(ok)
-            })
+            }
         }
+    }
+
+    private static func savePair(photo: Data, uti: String, dng: Data, completion: @escaping (String?) -> Void) {
+        PHPhotoLibrary.shared().performChanges({
+            let request = PHAssetCreationRequest.forAsset()
+            let photoOptions = PHAssetResourceCreationOptions()
+            photoOptions.uniformTypeIdentifier = uti
+            request.addResource(with: .photo, data: photo, options: photoOptions)
+            let rawOptions = PHAssetResourceCreationOptions()
+            rawOptions.uniformTypeIdentifier = "com.adobe.raw-image"
+            request.addResource(with: .alternatePhoto, data: dng, options: rawOptions)
+        }, completionHandler: { ok, error in
+            completion(ok ? nil : describe(error))
+        })
+    }
+
+    private static func saveSingle(_ data: Data, uti: String, completion: @escaping (String?) -> Void) {
+        PHPhotoLibrary.shared().performChanges({
+            let request = PHAssetCreationRequest.forAsset()
+            let options = PHAssetResourceCreationOptions()
+            options.uniformTypeIdentifier = uti
+            request.addResource(with: .photo, data: data, options: options)
+        }, completionHandler: { ok, error in
+            completion(ok ? nil : describe(error))
+        })
+    }
+
+    private static func describe(_ error: Error?) -> String {
+        guard let error else { return "errore sconosciuto di Foto" }
+        let ns = error as NSError
+        return "Foto: \(ns.domain) \(ns.code)"
     }
 }

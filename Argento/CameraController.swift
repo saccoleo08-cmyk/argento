@@ -73,6 +73,7 @@ final class CameraController: NSObject, ObservableObject {
     // dati dello scatto in corso
     private var pendingDNG: Data?
     private var pendingProcessed: Data?
+    private var pendingError: String?
     private var pendingAspect: AspectRatio = .r4x3
     private var pendingLook: Look = Looks.zero
     private var pendingLookOnProcessed = false
@@ -376,9 +377,9 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, seconds: Double = 1.6) {
         toast = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             if self.toast == text { self.toast = nil }
         }
     }
@@ -421,6 +422,7 @@ final class CameraController: NSObject, ObservableObject {
             }
             self.pendingDNG = nil
             self.pendingProcessed = nil
+            self.pendingError = nil
             self.pendingAspect = aspect
             self.pendingLook = look
             self.pendingLookOnProcessed = lookOnProcessed
@@ -428,32 +430,45 @@ final class CameraController: NSObject, ObservableObject {
         }
     }
 
-    private func finish(_ capture: CapturedPhoto, look: Look) {
+    private func finish(_ capture: CapturedPhoto, look: Look, captureError: String?) {
         guard capture.dng != nil || capture.processed != nil else {
-            done(ok: false, thumb: nil, capture: nil)
+            done(error: "scatto fallito: " + (captureError ?? "nessun dato"), thumb: nil, capture: nil)
             return
         }
         let settings = DevelopSettings(look: look, film: look.film, exposure: 0,
                                        applyLook: capture.dng != nil || capture.lookOnProcessed)
-        guard let img = Developer.develop(capture, settings: settings),
-              let jpeg = Developer.jpegData(img) else {
-            done(ok: false, thumb: nil, capture: nil)
+        var image = Developer.develop(capture, settings: settings)
+        var usable = capture
+        // se lo sviluppo del RAW fallisce ma c'è il file Apple, uso quello
+        if image == nil, capture.dng != nil, capture.processed != nil {
+            usable = CapturedPhoto(dng: nil, processed: capture.processed,
+                                   aspect: capture.aspect, lookOnProcessed: true)
+            image = Developer.develop(usable, settings: settings)
+        }
+        guard let img = image else {
+            done(error: capture.dng != nil ? "sviluppo del RAW fallito" : "lettura della foto fallita",
+                 thumb: nil, capture: nil)
+            return
+        }
+        guard let jpeg = Developer.jpegData(img, metadataFrom: capture.dng ?? capture.processed) else {
+            done(error: "creazione del JPG fallita", thumb: nil, capture: nil)
             return
         }
         let thumb = Developer.uiImage(img, maxSide: 300)
-        PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: capture.dng) { ok in
-            self.done(ok: ok, thumb: thumb, capture: capture)
+        PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: capture.dng) { error in
+            self.done(error: error, thumb: thumb, capture: usable)
         }
     }
 
-    private func done(ok: Bool, thumb: UIImage?, capture: CapturedPhoto?) {
+    private func done(error: String?, thumb: UIImage?, capture: CapturedPhoto?) {
         DispatchQueue.main.async {
             self.isSaving = false
-            if ok {
+            if let error {
+                self.showToast("Errore – \(error)", seconds: 5)
+            } else {
                 self.lastThumbnail = thumb
                 self.lastCapture = capture
-            } else {
-                self.showToast("Errore: foto non salvata")
+                self.showToast("Salvata")
             }
         }
     }
@@ -512,7 +527,15 @@ extension CameraController: AVCaptureVideoDataOutputSampleBufferDelegate {
 
 extension CameraController: AVCapturePhotoCaptureDelegate {
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        guard error == nil, let data = photo.fileDataRepresentation() else { return }
+        if let error {
+            let ns = error as NSError
+            pendingError = "\(ns.domain) \(ns.code)"
+            return
+        }
+        guard let data = photo.fileDataRepresentation() else {
+            pendingError = "file vuoto"
+            return
+        }
         if photo.isRawPhoto {
             pendingDNG = data
         } else {
@@ -524,6 +547,11 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
         let capture = CapturedPhoto(dng: pendingDNG, processed: pendingProcessed,
                                     aspect: pendingAspect, lookOnProcessed: pendingLookOnProcessed)
         let look = pendingLook
-        processingQueue.async { self.finish(capture, look: look) }
+        var captureError = pendingError
+        if captureError == nil, let error {
+            let ns = error as NSError
+            captureError = "\(ns.domain) \(ns.code)"
+        }
+        processingQueue.async { self.finish(capture, look: look, captureError: captureError) }
     }
 }

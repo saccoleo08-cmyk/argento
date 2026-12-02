@@ -6,27 +6,51 @@ import CoreImage
 enum LUTBuilder {
     static let size = 33
 
-    static func build(_ t: ToneParams) -> Data {
+    /// LUT finale del Look: prima la simulazione di pellicola (se c'è), poi la curva `tone`.
+    static func build(_ look: Look) -> Data {
         let n = size
+        let film = look.lutFile.flatMap(loadFilm)
         var data = [Float](repeating: 0, count: n * n * n * 4)
         var idx = 0
+        var p = 0
         // Ordine richiesto da Core Image: il rosso varia più velocemente, poi verde, poi blu.
         for bi in 0..<n {
             for gi in 0..<n {
                 for ri in 0..<n {
-                    let input = SIMD3<Double>(Double(ri) / Double(n - 1),
+                    var input = SIMD3<Double>(Double(ri) / Double(n - 1),
                                               Double(gi) / Double(n - 1),
                                               Double(bi) / Double(n - 1))
-                    let o = transform(input, t)
+                    if let film {
+                        input = SIMD3<Double>(Double(film[p * 3]), Double(film[p * 3 + 1]), Double(film[p * 3 + 2]))
+                    }
+                    let o = transform(input, look.tone)
                     data[idx] = Float(o.x)
                     data[idx + 1] = Float(o.y)
                     data[idx + 2] = Float(o.z)
                     data[idx + 3] = 1
                     idx += 4
+                    p += 1
                 }
             }
         }
         return data.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    /// Legge un file .lut: 33×33×33 colori RGB a 16 bit (little endian), rosso più veloce.
+    private static func loadFilm(_ name: String) -> [Float]? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "lut", subdirectory: "LUTs")
+                ?? Bundle.main.url(forResource: name, withExtension: "lut"),
+              let d = try? Data(contentsOf: url) else { return nil }
+        let count = size * size * size * 3
+        guard d.count == count * 2 else { return nil }
+        var out = [Float](repeating: 0, count: count)
+        d.withUnsafeBytes { raw in
+            for i in 0..<count {
+                let lo = UInt16(raw[i * 2]), hi = UInt16(raw[i * 2 + 1])
+                out[i] = Float(lo | (hi << 8)) / 65535
+            }
+        }
+        return out
     }
 
     private static func luma(_ c: SIMD3<Double>) -> Double {
@@ -97,7 +121,7 @@ final class FilmEngine {
         lock.lock()
         defer { lock.unlock() }
         if let d = cache[look.id] { return d }
-        let d = LUTBuilder.build(look.tone)
+        let d = LUTBuilder.build(look)
         cache[look.id] = d
         return d
     }

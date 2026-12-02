@@ -177,17 +177,17 @@ struct EditorView: View {
         let cap = capture
         editorQueue.async {
             guard let img = Developer.develop(cap, settings: settings, scale: 1),
-                  let jpeg = Developer.jpegData(img) else {
+                  let jpeg = Developer.jpegData(img, metadataFrom: cap.dng ?? cap.processed) else {
                 DispatchQueue.main.async {
                     saving = false
                     flash("Errore nello sviluppo")
                 }
                 return
             }
-            PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: cap.dng) { ok in
+            PhotoSaver.save(photo: jpeg, uti: "public.jpeg", dng: cap.dng) { error in
                 DispatchQueue.main.async {
                     saving = false
-                    flash(ok ? "Salvata nel Rullino" : "Errore nel salvataggio")
+                    flash(error == nil ? "Salvata nel Rullino" : "Errore – \(error ?? "")")
                 }
             }
         }

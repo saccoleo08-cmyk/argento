@@ -9,6 +9,11 @@ targets:
     platform: iOS
     sources:
       - path: Argento
+        excludes:
+          - "LUTs/**"
+      - path: Argento/LUTs
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.leonardo.argento

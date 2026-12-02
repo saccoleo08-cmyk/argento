@@ -33,8 +33,19 @@ struct Look: Identifiable, Equatable {
     let description: String
     let tone: ToneParams
     let film: FilmSettings
+    /// Nome di un file .lut in LUTs/ (simulazione di pellicola misurata). Se c'è,
+    /// viene applicato prima della curva `tone`.
+    var lutFile: String? = nil
 }
 
+extension ToneParams {
+    /// Nessuna modifica: la LUT pellicola fa già tutto.
+    static let neutral = ToneParams(contrast: 0, blackLift: 0, whiteRolloff: 0, saturation: 1, highlightDesat: 0)
+}
+
+/// Le simulazioni di pellicola vengono dalla RawTherapee Film Simulation Collection
+/// (Pat David e altri, licenza CC BY-SA 4.0). I nomi delle pellicole servono solo a indicare
+/// a cosa si ispirano: nessun legame con Kodak o Fujifilm.
 enum Looks {
     static let zero = Look(
         id: "zero", name: "Zero",
@@ -44,43 +55,54 @@ enum Looks {
 
     static let terra = Look(
         id: "terra", name: "Terra",
-        description: "Per paesaggi e città: contrasto pieno, colori profondi e ben separati.",
-        tone: ToneParams(contrast: 0.45, blackLift: 0.01, whiteRolloff: 0.35, saturation: 1.15,
-                         highlightDesat: 0.35, warmth: 0.1,
-                         shadowTint: SIMD3(-0.012, 0.0, 0.02), highlightTint: SIMD3(0.02, 0.01, -0.012)),
-        film: FilmSettings(grain: 0.15, halation: 0.15, vignette: 0.25, microContrast: 0.35))
+        description: "Paesaggi e città: colori intensi e contrasto pieno. Ispirato a Fuji Velvia 50.",
+        tone: .neutral,
+        film: FilmSettings(grain: 0.12, halation: 0.12, vignette: 0.2, microContrast: 0.3),
+        lutFile: "terra")
 
     static let ritratto = Look(
         id: "ritratto", name: "Ritratto",
-        description: "Per persone: contrasto sui medi, pelle calda e uniforme, luci morbide.",
-        tone: ToneParams(contrast: 0.3, blackLift: 0.02, whiteRolloff: 0.5, saturation: 0.92,
-                         highlightDesat: 0.6, warmth: 0.35,
-                         shadowTint: SIMD3(0.01, 0.004, -0.004), highlightTint: SIMD3(0.015, 0.008, 0.0)),
-        film: FilmSettings(grain: 0.12, halation: 0.25, vignette: 0.15, microContrast: 0.1))
+        description: "Persone: pelle naturale, toni morbidi e caldi. Ispirato a Kodak Portra 400.",
+        tone: ToneParams(contrast: 0, blackLift: 0.01, whiteRolloff: 0.2, saturation: 1, highlightDesat: 0),
+        film: FilmSettings(grain: 0.15, halation: 0.2, vignette: 0.12, microContrast: 0.1),
+        lutFile: "ritratto")
 
     static let pesca = Look(
         id: "pesca", name: "Pesca",
-        description: "Colore ricco, contrasto deciso, alte luci color pesca. Per scorci e tramonti.",
-        tone: ToneParams(contrast: 0.38, blackLift: 0.015, whiteRolloff: 0.6, saturation: 1.12,
-                         highlightDesat: 0.25, warmth: 0.2,
-                         shadowTint: SIMD3(0.0, 0.005, 0.012), highlightTint: SIMD3(0.035, 0.016, 0.0)),
-        film: FilmSettings(grain: 0.2, halation: 0.3, vignette: 0.2, microContrast: 0.2))
+        description: "Caldo, alte luci color pesca, per tramonti e luce dorata. Ispirato a Kodak Portra 800.",
+        tone: .neutral,
+        film: FilmSettings(grain: 0.22, halation: 0.25, vignette: 0.18, microContrast: 0.15),
+        lutFile: "pesca")
 
     static let zefiro = Look(
         id: "zefiro", name: "Zefiro",
-        description: "Il più discreto: contrasto filmico leggero e toni neutri. Va bene ovunque.",
-        tone: ToneParams(contrast: 0.25, blackLift: 0.015, whiteRolloff: 0.45, saturation: 1.0,
-                         highlightDesat: 0.4),
-        film: FilmSettings(grain: 0.12, halation: 0.1, vignette: 0.1, microContrast: 0.1))
+        description: "Il più discreto: colori fedeli con un tocco di pellicola. Ispirato a Fuji Superia Reala 100.",
+        tone: .neutral,
+        film: FilmSettings(grain: 0.1, halation: 0.08, vignette: 0.08, microContrast: 0.1),
+        lutFile: "zefiro")
+
+    static let diapo = Look(
+        id: "diapo", name: "Diapo",
+        description: "Rossi profondi, ombre fredde, sapore anni '60. Ispirato a Kodachrome 64.",
+        tone: .neutral,
+        film: FilmSettings(grain: 0.12, halation: 0.12, vignette: 0.2, microContrast: 0.25),
+        lutFile: "diapo")
 
     static let noir = Look(
         id: "noir", name: "Noir",
-        description: "Bianco e nero pancromatico, contrasto medio e grana visibile.",
-        tone: ToneParams(contrast: 0.42, whiteRolloff: 0.3, monochrome: true,
-                         monoMix: SIMD3(0.25, 0.62, 0.13)),
-        film: FilmSettings(grain: 0.35, halation: 0.0, vignette: 0.25, microContrast: 0.3))
+        description: "Bianco e nero classico, contrastato e granuloso. Ispirato a Kodak Tri-X 400.",
+        tone: .neutral,
+        film: FilmSettings(grain: 0.35, halation: 0.0, vignette: 0.22, microContrast: 0.3),
+        lutFile: "noir")
 
-    static let all: [Look] = [zero, terra, ritratto, pesca, zefiro, noir]
+    /// Sviluppo grezzo, nessuna curva né effetto: serve come riferimento per calibrare i Look.
+    static let base = Look(
+        id: "base", name: "Base",
+        description: "RAW sviluppato senza nessuna correzione. Serve per calibrare i Look.",
+        tone: .neutral,
+        film: .none)
+
+    static let all: [Look] = [zero, terra, ritratto, pesca, zefiro, diapo, noir, base]
 }
 
 // MARK: - Formati e griglie

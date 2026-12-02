@@ -3,7 +3,7 @@
 App fotocamera ispirata a Halide:
 
 - **RAW "Zero"**: un solo scatto Bayer RAW, sviluppato senza AI, senza HDR e senza tone mapping locale. Salva JPG + DNG abbinati nel Rullino.
-- **6 Look** applicati già nel mirino: Zero, Terra, Ritratto, Pesca, Zefiro, Noir. Ognuno ha la sua LUT 3D più un motore pellicola (grana, halation, vignettatura, micro contrasto).
+- **8 Look** applicati già nel mirino: Zero, Terra (Velvia), Ritratto (Portra 400), Pesca (Portra 800), Zefiro (Reala), Diapo (Kodachrome), Noir (Tri-X) e Base. Ognuno unisce una simulazione di pellicola misurata (LUT 3D) a un motore pellicola: grana, halation, vignettatura e micro contrasto.
 - **Controlli manuali**: ISO, tempo di scatto, compensazione EV (anche con uno swipe verticale sul mirino), messa a fuoco manuale, bilanciamento del bianco in Kelvin.
 - **Strumenti**: focus peaking, istogramma live, griglie (terzi e sezione aurea), formati 4:3, 3:2, 1:1 e 16:9, scelta delle lenti (0.5×, 1×, tele).
 - **Photo Lab**: tocchi la miniatura e risviluppi l'ultimo RAW con un altro Look, un'altra esposizione o un'altra pellicola.
@@ -51,6 +51,10 @@ Con l'Apple ID gratuito l'app va rifirmata ogni 7 giorni. Per non doverlo fare a
 | Miniatura (in basso a sinistra) | Photo Lab sull'ultimo scatto |
 
 **Consiglio:** come con Process Zero, il RAW rende al meglio con buona luce. Al buio usa la modalità APPLE.
+
+## Crediti
+
+Le simulazioni di pellicola (cartella `Argento/LUTs`) derivano dalla **RawTherapee Film Simulation Collection** di Pat David e altri, distribuita con licenza [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Sono state ricampionate a 33 punti per lato. I nomi delle pellicole indicano solo a cosa si ispirano: non c'è nessun legame con Kodak o Fujifilm.
 
 ## Struttura del codice
 
