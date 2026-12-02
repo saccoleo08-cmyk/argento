@@ -39,7 +39,7 @@ enum LUTBuilder {
     }
 
     private static func sCurve(_ x: Double, _ contrast: Double) -> Double {
-        let k = 1 + contrast * 1.6
+        let k = 1 + contrast * 1.2
         let xc = min(max(x, 0), 1)
         return xc < 0.5 ? 0.5 * pow(2 * xc, k) : 1 - 0.5 * pow(2 * (1 - xc), k)
     }
@@ -62,8 +62,13 @@ enum LUTBuilder {
         // temperatura
         c.x *= 1 + t.warmth * 0.06
         c.z *= 1 - t.warmth * 0.06
-        // curva tonale per canale (come la pellicola: più contrasto = più colore)
-        c = SIMD3<Double>(curve(c.x, t), curve(c.y, t), curve(c.z, t))
+        // curva tonale: soprattutto sulla luminanza (non sposta i colori),
+        // con un 25% per canale per un leggero carattere "pellicola"
+        let l0 = luma(c)
+        let lumaCurved = c + SIMD3<Double>(repeating: curve(l0, t) - l0)
+        let channelCurved = SIMD3<Double>(curve(c.x, t), curve(c.y, t), curve(c.z, t))
+        c = lumaCurved * 0.75 + channelCurved * 0.25
+        c = SIMD3<Double>(clamp01(c.x), clamp01(c.y), clamp01(c.z))
         let l = luma(c)
         // saturazione, ridotta verso il bianco
         if !t.monochrome {
@@ -145,8 +150,8 @@ final class FilmEngine {
 
     /// Alone rossastro attorno alle luci forti (luce che rimbalza sul retro della pellicola).
     private func halation(_ img: CIImage, strength: Double, ref: CGFloat, extent: CGRect) -> CIImage {
-        let s = CGFloat(strength)
-        let k: CGFloat = 2.5                       // soglia ≈ 0.6 in luce lineare
+        let s = CGFloat(strength) * 0.6
+        let k: CGFloat = 4                         // solo le luci forti (≈ 0.75 lineare)
         let lr: CGFloat = 0.2126, lg: CGFloat = 0.7152, lb: CGFloat = 0.0722
         let tint: (CGFloat, CGFloat, CGFloat) = (1.0, 0.32, 0.12)
         func row(_ t: CGFloat) -> CIVector {
@@ -177,7 +182,11 @@ final class FilmEngine {
         guard let noise = CIFilter(name: "CIRandomGenerator")?.outputImage else { return img }
         let size = max(1, ref / 2400)
         let a = CGFloat(amount * 0.3)
-        let mono = noise.applyingFilter("CIColorMatrix", parameters: [
+        // Il generatore ha anche un alfa casuale: va forzato a 1, altrimenti
+        // la matrice colore divide per valori quasi nulli e crea puntini estremi.
+        let noiseRect = CGRect(x: 0, y: 0, width: extent.width / size + 8, height: extent.height / size + 8)
+        let opaqueNoise = noise.cropped(to: noiseRect).settingAlphaOne(in: noiseRect)
+        let mono = opaqueNoise.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: 0, y: a, z: 0, w: 0),
             "inputGVector": CIVector(x: 0, y: a, z: 0, w: 0),
             "inputBVector": CIVector(x: 0, y: a, z: 0, w: 0),
