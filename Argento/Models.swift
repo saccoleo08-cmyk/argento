@@ -45,7 +45,7 @@ enum Looks {
     static let terra = Look(
         id: "terra", name: "Terra",
         description: "Per paesaggi e città: contrasto pieno, colori profondi e ben separati.",
-        tone: ToneParams(contrast: 0.55, blackLift: 0.0, whiteRolloff: 0.35, saturation: 1.28,
+        tone: ToneParams(contrast: 0.45, blackLift: 0.01, whiteRolloff: 0.35, saturation: 1.15,
                          highlightDesat: 0.35, warmth: 0.1,
                          shadowTint: SIMD3(-0.012, 0.0, 0.02), highlightTint: SIMD3(0.02, 0.01, -0.012)),
         film: FilmSettings(grain: 0.15, halation: 0.15, vignette: 0.25, microContrast: 0.35))
@@ -61,7 +61,7 @@ enum Looks {
     static let pesca = Look(
         id: "pesca", name: "Pesca",
         description: "Colore ricco, contrasto deciso, alte luci color pesca. Per scorci e tramonti.",
-        tone: ToneParams(contrast: 0.42, blackLift: 0.01, whiteRolloff: 0.6, saturation: 1.2,
+        tone: ToneParams(contrast: 0.38, blackLift: 0.015, whiteRolloff: 0.6, saturation: 1.12,
                          highlightDesat: 0.25, warmth: 0.2,
                          shadowTint: SIMD3(0.0, 0.005, 0.012), highlightTint: SIMD3(0.035, 0.016, 0.0)),
         film: FilmSettings(grain: 0.2, halation: 0.3, vignette: 0.2, microContrast: 0.2))
