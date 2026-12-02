@@ -196,9 +196,12 @@ final class FilmEngine {
             .applyingGaussianBlur(sigma: Double(ref * 0.008))
             .cropped(to: extent)
 
+        // La somma raddoppierebbe anche l'alfa (1 + 1 = 2): i filtri successivi dividono
+        // i colori per l'alfa e l'immagine si rompe. L'alone è solo luce: alfa di nuovo a 1.
         return glow.applyingFilter("CIAdditionCompositing", parameters: [
             kCIInputBackgroundImageKey: img
         ])
+        .settingAlphaOne(in: extent)
     }
 
     /// Grana monocromatica, con dimensione proporzionale alla foto.
